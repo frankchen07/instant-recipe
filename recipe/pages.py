@@ -22,6 +22,10 @@ input, button {{ display: block; width: 100%; box-sizing: border-box; font: inhe
 </html>
 """
 
+GET_SHORTCUT = """\
+<p><a href="/shortcut">Get the Shortcut</a> on your iPhone. Open it, paste your code and tap Add Shortcut.
+If nothing happens, tap Skip: your code is kept. Then share any recipe to Instant Recipe.</p>"""
+
 
 def sign_in(problem: str = "") -> str:
     return PAGE.format(body=f"""\
@@ -30,7 +34,8 @@ def sign_in(problem: str = "") -> str:
 <form method="post" action="/">
 <label>Your code <input name="code" type="password" autocomplete="current-password" required></label>
 <button>Open my recipes</button>
-</form>""")
+</form>
+{GET_SHORTCUT}""")
 
 
 def home(names: list[str]) -> str:
@@ -38,6 +43,7 @@ def home(names: list[str]) -> str:
     return PAGE.format(body=f"""\
 <h1>My recipes</h1>
 {f"<ul>{rows}</ul>" if names else "<p>Nothing here yet. Share a recipe and it will show up.</p>"}
+{GET_SHORTCUT}
 <script>
 for (const t of document.querySelectorAll("time"))
   t.textContent = new Date(t.dateTime).toLocaleDateString([], {{dateStyle: "medium"}})

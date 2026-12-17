@@ -128,3 +128,52 @@ def test_blocked_link_does_not_throw_away_a_screenshot(sent, monkeypatch):
 def test_punctuation_around_a_link_is_not_part_of_it(sent, text):
     assert post(data={"text": text}) is None
     assert sent == [[{"type": "text", "text": "page at https://example.com/soup"}]]
+
+
+MOVIE = b"\x00\x00\x00\x14ftypqt  "
+
+
+@pytest.mark.parametrize("text, names", [
+    ("IMG_0042", ["IMG_0042.MOV"]),
+    ("IMG_0042.MOV", ["IMG_0042.MOV"]),
+    ("Video 2026-12-16 at 10.30.45", ["Video 2026-12-16 at 10.30.45.mp4"]),
+    ("IMG_1.MOV\nIMG_2.MOV", ["IMG_1.MOV", "IMG_2.MOV"]),
+])
+def test_names_of_unreadable_files_are_not_a_recipe(sent, text, names):
+    assert "image" in post(data={"text": text}, files=[("files", (name, MOVIE, "video/mp4")) for name in names])
+    assert sent == []
+
+
+@pytest.mark.parametrize("name, content", [("2 eggs, fry.txt", b"2 eggs, fry\n"), ("IMG_0042.MOV", MOVIE)])
+def test_a_real_recipe_survives_whatever_file_comes_with_it(sent, name, content):
+    assert post(data={"text": "2 eggs, fry"}, files=[("files", (name, content, "text/plain"))]) is None
+    assert sent == [[{"type": "text", "text": "2 eggs, fry"}]]
+
+
+@pytest.mark.parametrize("text", ["", "Grandma's soup", "IMG_1.PNG\nIMG_2.PNG"])
+def test_too_long_screenshot_is_never_dropped_quietly(sent, text):
+    out = BytesIO()
+    Image.new("L", (100, 30000), "white").save(out, "PNG")
+    long = ("files", ("IMG_2.PNG", out.getvalue(), "image/png"))
+    assert "too long" in post(data={"text": text}, files=[screenshot(), long])
+    assert sent == []
+
+
+def test_link_ending_like_the_files_name_is_still_a_link(sent):
+    page = ("files", ("soup.webarchive", b"bplist00 not a page or an image", "application/octet-stream"))
+    assert post(data={"text": "https://example.com/soup"}, files=[page]) is None
+    assert sent == [[{"type": "text", "text": "page at https://example.com/soup"}]]
+
+
+def test_pdf_is_read_whole(sent):
+    # iPhones save full-page screenshots as PDFs.
+    pdf = ("files", ("Soup.pdf", b"%PDF-1.4 leeks", "application/pdf"))
+    assert post(data={"text": "Soup.pdf"}, files=[pdf]) is None
+    part = sent[0][0]
+    assert part["type"] == "file"
+    assert part["file"]["file_data"] == "data:application/pdf;base64,JVBERi0xLjQgbGVla3M="
+
+
+def test_skipped_code_says_where_to_put_it(sent):
+    assert "first box" in post("", data={"text": "2 eggs, fry"})
+    assert "isn't right" in post("wrong", data={"text": "2 eggs, fry"})

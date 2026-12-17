@@ -11,13 +11,45 @@ from recipe.extract import RecipeError
 from recipe.sources import from_image, from_link, from_page, from_video_link, is_video_site
 
 
-def test_big_screenshot_is_shrunk_to_a_jpeg():
-    png = BytesIO()
-    Image.new("RGBA", (1170, 5000), "white").save(png, "PNG")
-    part = from_image(png.getvalue())
+def opened(part):
     header, data = part["image_url"]["url"].split(",")
     assert header == "data:image/jpeg;base64"
-    assert Image.open(BytesIO(base64.b64decode(data))).size == (468, 2000)
+    return Image.open(BytesIO(base64.b64decode(data)))
+
+
+def png(image):
+    out = BytesIO()
+    image.save(out, "PNG")
+    return out.getvalue()
+
+
+def test_big_screenshot_is_shrunk_to_a_jpeg():
+    [part] = from_image(png(Image.new("RGBA", (1170, 2532), "white")))
+    assert opened(part).size == (924, 2000)
+
+
+def test_long_scrolling_screenshot_is_cut_into_readable_pieces():
+    page = Image.new("RGB", (1000, 5000), "white")
+    page.paste("red", (0, 1950, 1000, 2000))  # a line of text right where the first piece ends
+    page.paste("blue", (0, 4950, 1000, 5000))
+    pieces = [opened(part) for part in from_image(png(page))]
+    assert all(piece.width == 1000 and piece.height <= 2000 for piece in pieces)
+    assert len(pieces) == 3
+
+    def colours(piece):
+        return {name for name, (r, g, b) in ((n, piece.getpixel((500, y))) for y in range(piece.height) for n in ("red", "blue"))
+                if g < 50 and (r if name == "red" else b) > 200}
+
+    assert [colours(piece) for piece in pieces] == [{"red"}, {"red"}, {"blue"}]  # red is in two, so no cut loses a line
+
+
+def test_tiny_sliver_of_an_image_still_counts():
+    assert len(from_image(png(Image.new("RGB", (20, 100), "white")))) == 1
+
+
+def test_endless_screenshot_is_refused_before_it_costs_anything():
+    with pytest.raises(RecipeError, match="too long"):
+        from_image(png(Image.new("L", (100, 30000), "white")))
 
 
 def test_file_that_is_not_an_image():
@@ -96,7 +128,7 @@ def test_video_sites_are_recognised(url, expected):
 def test_iphone_photo():
     heic = BytesIO()
     Image.new("RGB", (64, 64), "white").save(heic, "HEIF")
-    assert from_image(heic.getvalue())["image_url"]["url"].startswith("data:image/jpeg")
+    assert from_image(heic.getvalue())[0]["image_url"]["url"].startswith("data:image/jpeg")
 
 
 def test_caption_is_labelled_so_the_ai_can_tell_it_from_the_video(monkeypatch):

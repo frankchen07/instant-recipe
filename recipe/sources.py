@@ -20,6 +20,9 @@ log = logging.getLogger("recipe")
 register_heif_opener()  # iPhone photos
 
 LONGEST_SIDE = 2000
+PIECE_WIDTH = 1000
+PIECE_OVERLAP = 150  # so a line of text cut in two is whole in the next piece
+MOST_PIECES = 12
 PAGE_LIMIT = 5_000_000
 BROWSER = {"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"}
 RECIPE_FIELDS = ("name", "recipeYield", "totalTime", "recipeIngredient", "recipeInstructions")
@@ -30,20 +33,41 @@ BAD_VIDEO = "Couldn't open that video. Try a screenshot of the caption."
 BAD_LINK = "Couldn't open that link. Try a screenshot of the recipe."
 
 
+class NotAnImage(RecipeError):
+    pass
+
+
 def from_text(text: str) -> dict:
     return {"type": "text", "text": text}
 
 
-def from_image(data: bytes) -> dict:
+def from_image(data: bytes) -> list[dict]:
     try:
         image = ImageOps.exif_transpose(Image.open(BytesIO(data))).convert("RGB")
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as e:
-        raise RecipeError("Couldn't read that image. Try a screenshot.") from e
-    image.thumbnail((LONGEST_SIDE, LONGEST_SIDE))
+        raise NotAnImage("Couldn't read that image. Try a screenshot.") from e
+    if image.height <= 3 * image.width:
+        image.thumbnail((LONGEST_SIDE, LONGEST_SIDE))
+        return [_jpeg(image)]
+
+    # A long scrolling screenshot: shrinking it whole would make the text too small to read.
+    image.thumbnail((PIECE_WIDTH, image.height))
+    tops = range(0, max(1, image.height - PIECE_OVERLAP), LONGEST_SIDE - PIECE_OVERLAP)
+    if len(tops) > MOST_PIECES:
+        raise RecipeError("That screenshot is too long. Try one of just the recipe.")
+    return [_jpeg(image.crop((0, top, image.width, min(top + LONGEST_SIDE, image.height)))) for top in tops]
+
+
+def _jpeg(image: Image.Image) -> dict:
     out = BytesIO()
     image.save(out, "JPEG", quality=85)
     url = "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
     return {"type": "image_url", "image_url": {"url": url}}
+
+
+def from_pdf(data: bytes) -> dict:
+    url = "data:application/pdf;base64," + base64.b64encode(data).decode()
+    return {"type": "file", "file": {"filename": "recipe.pdf", "file_data": url}}
 
 
 def from_video(data: bytes) -> dict:

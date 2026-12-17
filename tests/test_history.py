@@ -1,6 +1,7 @@
 import re
 from html import unescape
 from io import BytesIO
+from urllib.parse import unquote
 from types import SimpleNamespace
 
 import pytest
@@ -181,3 +182,12 @@ def test_opening_the_shortcuts_address_in_a_browser_leads_to_the_page(store):
     page = browser().get("/recipe")
     assert page.url.path == "/"
     assert "<form" in page.text
+
+
+def test_anyone_can_get_the_shortcut_from_the_site(store):
+    for page in (browser().get("/"), browser("plum-42").get("/")):
+        assert "/shortcut" in links(page)
+    download = browser().get("/shortcut")
+    assert download.status_code == 200
+    assert download.content[:4] == b"AEA1"  # signed by Apple, or iPhones refuse it
+    assert "Instant Recipe.shortcut" in unquote(download.headers["content-disposition"])

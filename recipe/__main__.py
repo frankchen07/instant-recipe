@@ -15,7 +15,7 @@ def read(item: str) -> list[dict]:
     data = Path(item).read_bytes()
     if item.endswith(".txt"):
         return [from_text(data.decode())]
-    return [from_video(data) if item.endswith(".mp4") else from_image(data)]
+    return [from_video(data)] if item.endswith(".mp4") else from_image(data)
 
 
 logging.basicConfig(level=logging.INFO, format="%(name)s %(message)s")

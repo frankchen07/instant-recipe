@@ -18,7 +18,7 @@ set -a; source ./.env; set +a
 ## The web endpoint
 
 `POST /recipe` with header `x-code` and a form holding `text` (a link or a recipe), `files`
-(screenshots), or both. It always answers with a JPEG. If something went wrong, the picture says what
+(screenshots or PDFs), or both. It always answers with a JPEG. If something went wrong, the picture says what
 and the `x-error` header repeats it.
 
 ## My recipes
@@ -36,19 +36,23 @@ aren't saved. Nothing is saved when running on a laptop, because `BLOB_READ_WRIT
 
 ## The iPhone Shortcut
 
-In the Shortcuts app, tap **+**, name it "Instant Recipe", tap the **i** button and turn on **Show in
-Share Sheet**. Then add these actions:
+On an iPhone, open the site, tap **Get the Shortcut**, open it, paste your code and tap **Add Shortcut**.
+If that button does nothing (an iOS bug), tap **Skip**: the code is kept anyway. Then
+share any recipe to Instant Recipe: a reel, a web page, screenshots, photos, a PDF or text.
 
-1. **Get Contents of URL**
-   - URL: `https://instant-recipe-orcin.vercel.app/recipe`
-   - Method: **POST**
-   - Headers: `x-code` = your code
-   - Request Body: **Form**, with a **Text** field `text` = Shortcut Input. That is enough for reels
-     and links. For screenshots, add a **File** field `files` = Shortcut Input.
-2. **Quick Look**. It must read "Show **Contents of URL** in Quick Look".
+The Shortcut sends what was shared to `/recipe` and shows the chart. Several pictures are stacked into
+one tall JPEG, 1200 wide, because a form sends one file per field and Vercel takes at most 4.5 MB.
+Videos from the camera roll don't work; share the link to the post instead.
 
-Picking Shortcut Input adds a "Receive ... from ..." box at the top. That is normal. Set it to receive
-Images, URLs, Text and Safari web pages from the Share Sheet.
+It's built by `shortcut/build.py` rather than by hand, because the Shortcuts editor's File field is
+unreliable. To change it, edit that file and rebuild on a Mac signed in to iCloud (Apple signs it;
+signing sometimes fails, so run it again):
+
+```sh
+.venv/bin/python shortcut/build.py "shortcut/Instant Recipe.shortcut" https://instant-recipe-orcin.vercel.app/recipe
+```
+
+Everyone then has to add it again, so keep it simple and let the app do the thinking.
 
 ## People
 

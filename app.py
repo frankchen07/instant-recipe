@@ -2,22 +2,24 @@ import hmac
 import logging
 import os
 import re
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import Cookie, Depends, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from vercel.blob import BlobError
 
 from recipe import pages
 from recipe.draw import draw, draw_message
 from recipe.extract import RecipeError, extract
 from recipe.saved import Saved, list_saved, load, save
-from recipe.sources import from_image, from_link, from_page, from_text, is_video_site
+from recipe.sources import NotAnImage, from_image, from_link, from_page, from_pdf, from_text, is_video_site
 
 logging.basicConfig(level=logging.INFO, format="%(name)s %(message)s")
 log = logging.getLogger("recipe")
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 PRIVATE = {"cache-control": "private, no-cache"}
+SHORTCUT = Path(__file__).parent / "shortcut" / "Instant Recipe.shortcut"
 
 
 def _who(code: str) -> str | None:
@@ -39,18 +41,26 @@ def _signed_in(code: Annotated[str, Cookie()] = "") -> str:
 SignedIn = Annotated[str, Depends(_signed_in)]
 
 
+async def _field_names(request: Request) -> list[str]:
+    return list(await request.form())
+
+
 @app.post("/recipe")
 def recipe(
     x_code: Annotated[str, Header()] = "",
     text: Annotated[str, Form()] = "",
     files: Annotated[list[UploadFile], File()] = [],
+    fields: Annotated[list[str], Depends(_field_names)] = [],
 ) -> Response:
     """Always answers with a picture, even for problems, so the Shortcut only has to show it."""
     try:
+        if not x_code.strip():  # setting up the Shortcut lets people skip the code
+            raise RecipeError("Your Instant Recipe shortcut has no code. Open it in the Shortcuts app and paste your code into the first box.")
         person = _who(x_code)
         if not person:
             raise RecipeError("That code isn't right. Check it in the Instant Recipe shortcut.")
-        log.info("request from %s: %d files, %d characters", person, len(files), len(text))
+        # A misspelled field name in someone's Shortcut looks like an empty request, so note the names.
+        log.info("request from %s: %d files, %d characters, fields %s", person, len(files), len(text), fields)
         link = _find_link(text)
         recipes = extract(_read(text, link, files))
         chart = draw(recipes)
@@ -83,6 +93,11 @@ def sign_in(code: Annotated[str, Form()] = "") -> Response:
     response = RedirectResponse("/", status_code=303)
     response.set_cookie("code", code, max_age=365 * 24 * 3600, httponly=True, secure=True, samesite="lax")
     return response
+
+
+@app.get("/shortcut")
+def get_shortcut() -> Response:
+    return FileResponse(SHORTCUT, filename=SHORTCUT.name, media_type="application/octet-stream")
 
 
 @app.get("/saved/{name:path}")
@@ -129,14 +144,19 @@ def _find_link(text: str) -> str:
 def _read(text: str, link: str, files: list[UploadFile]) -> list[dict]:
     text = text.strip()
     parts, sent_pages = [], []
-    for data in (f.file.read() for f in files):
+    for file in files:
+        data = file.file.read()
         if data.lstrip()[:1] == b"<":
             sent_pages.append(data.decode(errors="replace"))
             continue
+        if data.startswith(b"%PDF-"):
+            parts.append(from_pdf(data))
+            continue
         try:
-            parts.append(from_image(data))
-        except RecipeError:
-            if not text:  # the Shortcut also sends links and text as a file
+            parts += from_image(data)
+        except NotAnImage:
+            # The Shortcut also sends links and text as a file, and files' names as text.
+            if not text or (not link and data.strip() != text.encode() and _only_names(text, files)):
                 raise
 
     if link:
@@ -152,6 +172,11 @@ def _read(text: str, link: str, files: list[UploadFile]) -> list[dict]:
     if not parts:
         raise RecipeError("Nothing to read. Share a link, a screenshot or some text.")
     return parts
+
+
+def _only_names(text: str, files: list[UploadFile]) -> bool:
+    paths = [Path(f.filename or "") for f in files]
+    return {line.strip() for line in text.splitlines()} <= {n for path in paths for n in (path.name, path.stem)}
 
 
 def _problem(message: str) -> Response:
