@@ -1,0 +1,9 @@
+fastapi
+httpx2
+openai
+pillow
+pillow-heif
+pydantic
+python-multipart
+vercel-blob>=0.5.0
+yt-dlp
