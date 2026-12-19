@@ -2,6 +2,7 @@ import hmac
 import logging
 import os
 import re
+import time
 from pathlib import Path
 from typing import Annotated
 
@@ -62,7 +63,11 @@ def recipe(
         # A misspelled field name in someone's Shortcut looks like an empty request, so note the names.
         log.info("request from %s: %d files, %d characters, fields %s", person, len(files), len(text), fields)
         link = _find_link(text)
-        recipes = extract(_read(text, link, files))
+        started = time.monotonic()
+        source = _read(text, link, files)
+        read_at = time.monotonic()
+        recipes = extract(source)
+        log.info("timing: reading %.1fs, AI %.1fs", read_at - started, time.monotonic() - read_at)
         chart = draw(recipes)
         try:
             save(person, recipes, link)
